@@ -11,6 +11,8 @@ local requirements = { TadpoleBee = 5, BuoyantBee = 5 }
 local protectedName = "luh4ik"
 local autoEnabled = false
 local lastAttempt = {}
+local unclaimedSince = {}
+local unclaimedTimeout = 10 * 60
 local colors = {
     background = Color3.fromRGB(15, 15, 18),
     panel = Color3.fromRGB(25, 25, 29),
@@ -89,7 +91,7 @@ autoButton.Activated:Connect(function()
     autoButton.Text = autoEnabled and "AUTO  ON" or "AUTO  OFF"
     autoButton.BackgroundColor3 = autoEnabled and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(32, 32, 32)
     autoButton.TextColor3 = autoEnabled and Color3.fromRGB(12, 12, 12) or colors.text
-    status.Text = autoEnabled and "Auto kick enabled | LuH4iK exempt" or "Auto kick disabled"
+    status.Text = autoEnabled and "Auto kick ON | No hive: 10 min | LuH4iK exempt" or "Auto kick disabled"
     status.TextColor3 = colors.muted
 end)
 local resizeHandle = create("TextButton", {
@@ -217,14 +219,37 @@ local function ownerName(hive)
     return nil, "Empty hive"
 end
 
+-- Unknown ownership pauses the timeout until all six hives are observable.
+local function readClaimedPlayers()
+    local honeycombs = workspace:FindFirstChild("Honeycombs")
+    if not honeycombs then return nil end
+    local claimed = {}
+    for index = 1, 6 do
+        local hive = honeycombs:FindFirstChild("Hive" .. index)
+        if not hive then return nil end
+        local name, reason = ownerName(hive)
+        if not name and reason ~= "Empty hive" then return nil end
+        if name then claimed[string.lower(name)] = true end
+    end
+    return claimed
+end
+
 local sending = false
 local nextSendAt = 0
-local function sendCommand(index, command, expectedUserId)
+local function sendCommand(index, command, expectedUserId, unclaimedTarget)
     if sending or os.clock() < nextSendAt or not gui.Parent then return false end
     local honeycombs = workspace:FindFirstChild("Honeycombs")
-    local hive = honeycombs and honeycombs:FindFirstChild("Hive" .. index)
+    local hive = index and honeycombs and honeycombs:FindFirstChild("Hive" .. index)
     local name = hive and ownerName(hive)
-    local target = name and Players:FindFirstChild(name)
+    local target = unclaimedTarget or (name and Players:FindFirstChild(name))
+    if unclaimedTarget then
+        local claimed = readClaimedPlayers()
+        local since = unclaimedSince[unclaimedTarget.UserId]
+        if not claimed or claimed[string.lower(unclaimedTarget.Name)] or not since
+            or os.clock() - since < unclaimedTimeout or unclaimedTarget.Parent ~= Players then
+            return false
+        end
+    end
     if expectedUserId and (not autoEnabled or not target or target.UserId ~= expectedUserId) then return false end
     if not target or not target:IsA("Player") then
         status.Text = "Player unavailable"
@@ -356,6 +381,10 @@ local function render(index, honeycombs)
 end
 
 local connections = {}
+connections[#connections + 1] = Players.PlayerRemoving:Connect(function(leaving)
+    unclaimedSince[leaving.UserId] = nil
+    lastAttempt[leaving.UserId] = nil
+end)
 connections[#connections + 1] = RunService.RenderStepped:Connect(function()
     if minimized then return end
     local time = os.clock()
@@ -430,12 +459,30 @@ task.spawn(function()
                 end
             end
         end
+        local claimed = readClaimedPlayers()
+        local now = os.clock()
+        for _, target in ipairs(Players:GetPlayers()) do
+            local id = target.UserId
+            if not claimed or claimed[string.lower(target.Name)] or string.lower(target.Name) == protectedName then
+                unclaimedSince[id] = nil
+            else
+                unclaimedSince[id] = unclaimedSince[id] or now
+                local attempted = lastAttempt[id] or -math.huge
+                if autoEnabled and now - unclaimedSince[id] >= unclaimedTimeout
+                    and now - attempted >= 15 and attempted < oldestAttempt then
+                    candidate, candidateIndex, oldestAttempt = target, nil, attempted
+                end
+            end
+        end
         if autoEnabled and candidate and not sending and os.clock() >= nextSendAt then
             -- Re-read the hive immediately before sending, including its owner.
-            local current = render(candidateIndex, workspace:FindFirstChild("Honeycombs"))
+            local current = candidate
+            if candidateIndex then
+                current = render(candidateIndex, workspace:FindFirstChild("Honeycombs"))
+            end
             if current == candidate then
                 lastAttempt[candidate.UserId] = os.clock()
-                sendCommand(candidateIndex, "kick", candidate.UserId)
+                sendCommand(candidateIndex, "kick", candidate.UserId, not candidateIndex and candidate or nil)
             end
         end
         task.wait(0.5)
