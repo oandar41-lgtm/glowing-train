@@ -3,10 +3,14 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TextChatService = game:GetService("TextChatService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 assert(player, "HiveScanner must run on the client")
 
 local requirements = { TadpoleBee = 5, BuoyantBee = 5 }
+local protectedName = "luh4ik"
+local autoEnabled = false
+local lastAttempt = {}
 local colors = {
     background = Color3.fromRGB(15, 15, 18),
     panel = Color3.fromRGB(25, 25, 29),
@@ -39,7 +43,7 @@ local window = create("Frame", {
     Size = UDim2.fromScale(0.92, 0.55), BackgroundColor3 = colors.background,
     BorderSizePixel = 0, Active = true,
 }, gui)
-local sizeConstraint = create("UISizeConstraint", { MinSize = Vector2.new(300, 390), MaxSize = Vector2.new(2400, 1400) }, window)
+local sizeConstraint = create("UISizeConstraint", { MinSize = Vector2.new(300, 440), MaxSize = Vector2.new(2400, 1400) }, window)
 create("UICorner", { CornerRadius = UDim.new(0, 5) }, window)
 create("UIStroke", { Color = Color3.fromRGB(65, 65, 73), Thickness = 1 }, window)
 
@@ -62,7 +66,7 @@ local close = create("TextButton", {
 close.Activated:Connect(function() gui:Destroy() end)
 
 local scroll = create("ScrollingFrame", {
-    Position = UDim2.fromOffset(10, 40), Size = UDim2.new(1, -20, 1, -86),
+    Position = UDim2.fromOffset(10, 40), Size = UDim2.new(1, -20, 1, -130),
     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5,
     CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X,
     ScrollingDirection = Enum.ScrollingDirection.X,
@@ -73,6 +77,21 @@ create("UIListLayout", {
 }, scroll)
 
 local status = label(window, "", UDim2.new(0, 10, 1, -38), UDim2.new(1, -40, 0, 28), colors.muted)
+local autoButton = create("TextButton", {
+    Name = "AutoKick", Text = "AUTO  OFF", Font = Enum.Font.Code,
+    TextSize = 15, TextColor3 = colors.text,
+    BackgroundColor3 = Color3.fromRGB(32, 32, 32), BorderSizePixel = 0,
+    Position = UDim2.new(0, 10, 1, -80), Size = UDim2.new(1, -40, 0, 34),
+}, window)
+create("UIStroke", { Color = Color3.fromRGB(85, 85, 85), Thickness = 1 }, autoButton)
+autoButton.Activated:Connect(function()
+    autoEnabled = not autoEnabled
+    autoButton.Text = autoEnabled and "AUTO  ON" or "AUTO  OFF"
+    autoButton.BackgroundColor3 = autoEnabled and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(32, 32, 32)
+    autoButton.TextColor3 = autoEnabled and Color3.fromRGB(12, 12, 12) or colors.text
+    status.Text = autoEnabled and "Auto kick enabled | LuH4iK exempt" or "Auto kick disabled"
+    status.TextColor3 = colors.muted
+end)
 local resizeHandle = create("TextButton", {
     Text = "◢", TextSize = 20, Font = Enum.Font.Code,
     TextColor3 = colors.muted, BackgroundTransparency = 1,
@@ -93,17 +112,19 @@ minimize.Activated:Connect(function()
         sizeConstraint.MinSize = Vector2.new(300, 36)
         window.Size = UDim2.new(expandedSize.X.Scale, expandedSize.X.Offset, 0, 36)
     else
-        sizeConstraint.MinSize = Vector2.new(300, 390)
+        sizeConstraint.MinSize = Vector2.new(300, 440)
         window.Size = expandedSize
     end
     scroll.Visible = not minimized
     status.Visible = not minimized
+    autoButton.Visible = not minimized
     resizeHandle.Visible = not minimized
     minimize.Text = minimized and "+" or "−"
 end)
 
 local columns = {}
 local actionButtons = {}
+local ownerEffects = {}
 for index = 1, 6 do
     local panel = create("Frame", {
         Name = "Hive" .. index, LayoutOrder = index,
@@ -111,6 +132,41 @@ for index = 1, 6 do
         BorderSizePixel = 0,
     }, scroll)
     create("UISizeConstraint", { MinSize = Vector2.new(170, 0) }, panel)
+    local effect = create("Frame", {
+        Name = "OwnerEffect", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+        ClipsDescendants = true, ZIndex = 1,
+    }, panel)
+    local halo = create("UIStroke", {
+        Color = Color3.new(1, 1, 1), Thickness = 5, Transparency = 0.85,
+    }, panel)
+    local outline = create("UIStroke", {
+        Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 1,
+    }, effect)
+    local gradient = create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.85),
+            NumberSequenceKeypoint.new(0.45, 0.6),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(0.55, 0.6),
+            NumberSequenceKeypoint.new(1, 0.85),
+        }),
+    }, outline)
+    local sweep = create("Frame", {
+        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94,
+        BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 28),
+    }, effect)
+    local particles = {}
+    for particleIndex = 1, 12 do
+        particles[particleIndex] = create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
+            BackgroundColor3 = Color3.new(1, 1, 1), Size = UDim2.fromOffset(3, 3),
+        }, effect)
+    end
+    ownerEffects[index] = {
+        panel = panel, layer = effect, halo = halo, outline = outline,
+        gradient = gradient, sweep = sweep, particles = particles,
+    }
     local rows = {}
     for row = 1, 10 do
         rows[row] = label(panel, "", UDim2.fromOffset(10, 8 + (row - 1) * 25), UDim2.new(1, -20, 0, 24))
@@ -162,16 +218,23 @@ local function ownerName(hive)
 end
 
 local sending = false
-local function sendCommand(index, command)
-    if sending then return end
+local nextSendAt = 0
+local function sendCommand(index, command, expectedUserId)
+    if sending or os.clock() < nextSendAt or not gui.Parent then return false end
     local honeycombs = workspace:FindFirstChild("Honeycombs")
     local hive = honeycombs and honeycombs:FindFirstChild("Hive" .. index)
     local name = hive and ownerName(hive)
     local target = name and Players:FindFirstChild(name)
+    if expectedUserId and (not autoEnabled or not target or target.UserId ~= expectedUserId) then return false end
     if not target or not target:IsA("Player") then
         status.Text = "Player unavailable"
         status.TextColor3 = colors.fail
-        return
+        return false
+    end
+    if string.lower(target.Name) == protectedName then
+        status.Text = "LuH4iK is protected"
+        status.TextColor3 = colors.muted
+        return false
     end
     sending = true
     local message = "/" .. command .. " " .. target.Name
@@ -194,8 +257,9 @@ local function sendCommand(index, command)
         status.Text = ok and ("Sent " .. message) or ("Chat error: " .. tostring(err))
         status.TextColor3 = ok and colors.text or colors.fail
     end
-    task.wait(1)
     sending = false
+    nextSendAt = os.clock() + 1.5
+    return ok
 end
 
 for index = 1, 6 do
@@ -212,6 +276,15 @@ local function render(index, honeycombs)
     rows[2].Text = name or ownerStatus or "Waiting for hive"
     local target = name and Players:FindFirstChild(name)
     local canSend = target ~= nil and target:IsA("Player")
+    local isProtected = canSend and string.lower(target.Name) == protectedName
+    local effect = ownerEffects[index]
+    effect.layer.Visible = isProtected
+    effect.halo.Enabled = isProtected
+    effect.panel.BackgroundColor3 = isProtected and Color3.fromRGB(7, 7, 7) or colors.panel
+    rows[1].Text = isProtected and "HIVE " .. index .. " / OWNER" or "HIVE " .. index
+    rows[2].Font = isProtected and Enum.Font.GothamBold or Enum.Font.Code
+    rows[2].TextColor3 = isProtected and Color3.new(1, 1, 1) or colors.text
+    canSend = canSend and not isProtected
     for _, button in pairs(actionButtons[index]) do
         button.Active = canSend
         button.AutoButtonColor = canSend
@@ -252,7 +325,18 @@ local function render(index, honeycombs)
     rows[6].TextColor3 = colors.muted
     rows[7].Text = string.format("Bees %d | Locked %d", occupied, locked)
     rows[7].TextColor3 = colors.muted
-    local ready = name ~= nil and cells ~= nil and unknown == 0 and #cells:GetChildren() > 0
+    -- All 50 grid positions must be present before automatic moderation.
+    local completeGrid = cells ~= nil
+    if cells then
+        for x = 1, 5 do
+            for y = 1, 10 do
+                if not cells:FindFirstChild(string.format("C%d,%d", x, y)) then
+                    completeGrid = false
+                end
+            end
+        end
+    end
+    local ready = name ~= nil and completeGrid and unknown == 0
     for offset, bee in ipairs({ "TadpoleBee", "BuoyantBee" }) do
         local row = rows[8 + offset]
         local shortName = bee == "TadpoleBee" and "Tadpole" or "Buoyant"
@@ -266,9 +350,36 @@ local function render(index, honeycombs)
         end
     end
     if name and not ready then rows[7].Text = "Waiting for cell data" end
+    local fails = counts.TadpoleBee < requirements.TadpoleBee or counts.BuoyantBee < requirements.BuoyantBee
+    if ready and canSend and fails then return target end
+    return nil
 end
 
 local connections = {}
+connections[#connections + 1] = RunService.RenderStepped:Connect(function()
+    if minimized then return end
+    local time = os.clock()
+    for _, effect in ipairs(ownerEffects) do
+        if effect.layer.Visible then
+            local pulse = (math.sin(time * 3) + 1) * 0.5
+            effect.halo.Transparency = 0.78 + pulse * 0.16
+            effect.halo.Thickness = 3 + pulse * 4
+            effect.outline.Transparency = 0.1 + pulse * 0.25
+            effect.gradient.Rotation = (time * 65) % 360
+            effect.sweep.Position = UDim2.new(0, 0, (time * 0.32) % 1.3 - 0.15, 0)
+            local phase = (time % 3) / 3
+            for index, particle in ipairs(effect.particles) do
+                local angle = index * math.pi / 6 + time * 0.25
+                particle.Position = UDim2.fromScale(
+                    0.5 + math.cos(angle) * phase * 0.75,
+                    0.12 + math.sin(angle) * phase * 0.45
+                )
+                particle.BackgroundTransparency = 0.25 + phase * 0.75
+                particle.Rotation = time * 60 + index * 30
+            end
+        end
+    end
+end)
 local dragging, resizing, dragStart, windowStart, resizeStart, sizeStart
 connections[#connections + 1] = resizeHandle.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -289,7 +400,7 @@ connections[#connections + 1] = UserInputService.InputChanged:Connect(function(i
         local delta = input.Position - resizeStart
         window.Size = UDim2.fromOffset(
             math.clamp(sizeStart.X + delta.X, 300, 2400),
-            math.clamp(sizeStart.Y + delta.Y, 390, 1400)
+            math.clamp(sizeStart.Y + delta.Y, 440, 1400)
         )
     end
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input == dragging) then
@@ -308,8 +419,26 @@ end)
 task.spawn(function()
     while gui.Parent do
         local honeycombs = workspace:FindFirstChild("Honeycombs")
-        for index = 1, 6 do render(index, honeycombs) end
-        task.wait(1)
+        local candidate, candidateIndex
+        local oldestAttempt = math.huge
+        for index = 1, 6 do
+            local target = render(index, honeycombs)
+            if autoEnabled and target then
+                local attempted = lastAttempt[target.UserId] or -math.huge
+                if os.clock() - attempted >= 15 and attempted < oldestAttempt then
+                    candidate, candidateIndex, oldestAttempt = target, index, attempted
+                end
+            end
+        end
+        if autoEnabled and candidate and not sending and os.clock() >= nextSendAt then
+            -- Re-read the hive immediately before sending, including its owner.
+            local current = render(candidateIndex, workspace:FindFirstChild("Honeycombs"))
+            if current == candidate then
+                lastAttempt[candidate.UserId] = os.clock()
+                sendCommand(candidateIndex, "kick", candidate.UserId)
+            end
+        end
+        task.wait(0.5)
     end
 end)
 
