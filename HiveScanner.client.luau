@@ -11,6 +11,7 @@ local requirements = { TadpoleBee = 5, BuoyantBee = 5 }
 local protectedName = "luh4ik"
 local autoEnabled = false
 local lastAttempt = {}
+local verifications = {}
 local unclaimedSince = {}
 local unclaimedTimeout = 10 * 60
 local colors = {
@@ -88,6 +89,7 @@ local autoButton = create("TextButton", {
 create("UIStroke", { Color = Color3.fromRGB(85, 85, 85), Thickness = 1 }, autoButton)
 autoButton.Activated:Connect(function()
     autoEnabled = not autoEnabled
+    table.clear(verifications)
     autoButton.Text = autoEnabled and "AUTO  ON" or "AUTO  OFF"
     autoButton.BackgroundColor3 = autoEnabled and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(32, 32, 32)
     autoButton.TextColor3 = autoEnabled and Color3.fromRGB(12, 12, 12) or colors.text
@@ -384,6 +386,7 @@ local connections = {}
 connections[#connections + 1] = Players.PlayerRemoving:Connect(function(leaving)
     unclaimedSince[leaving.UserId] = nil
     lastAttempt[leaving.UserId] = nil
+    verifications[leaving.UserId] = nil
 end)
 connections[#connections + 1] = RunService.RenderStepped:Connect(function()
     if minimized then return end
@@ -445,33 +448,51 @@ gui.Destroying:Connect(function()
     for _, connection in ipairs(connections) do connection:Disconnect() end
 end)
 
+local function confirmedFailure(target, reason, now)
+    local record = verifications[target.UserId]
+    if not record or record.target ~= target or record.reason ~= reason then
+        record = { target = target, reason = reason, count = 1, checkedAt = now }
+        verifications[target.UserId] = record
+    elseif record.count < 3 and now - record.checkedAt >= 5 then
+        record.count += 1
+        record.checkedAt = now
+    end
+    return record.count >= 3
+end
+
 task.spawn(function()
     while gui.Parent do
         local honeycombs = workspace:FindFirstChild("Honeycombs")
         local candidate, candidateIndex
         local oldestAttempt = math.huge
+        local failures = {}
+        local now = os.clock()
         for index = 1, 6 do
             local target = render(index, honeycombs)
             if autoEnabled and target then
-                local attempted = lastAttempt[target.UserId] or -math.huge
-                if os.clock() - attempted >= 15 and attempted < oldestAttempt then
-                    candidate, candidateIndex, oldestAttempt = target, index, attempted
-                end
+                failures[target.UserId] = { target = target, index = index, reason = "Hive" .. index }
             end
         end
         local claimed = readClaimedPlayers()
-        local now = os.clock()
         for _, target in ipairs(Players:GetPlayers()) do
             local id = target.UserId
             if not claimed or claimed[string.lower(target.Name)] or string.lower(target.Name) == protectedName then
                 unclaimedSince[id] = nil
             else
                 unclaimedSince[id] = unclaimedSince[id] or now
-                local attempted = lastAttempt[id] or -math.huge
-                if autoEnabled and now - unclaimedSince[id] >= unclaimedTimeout
-                    and now - attempted >= 15 and attempted < oldestAttempt then
-                    candidate, candidateIndex, oldestAttempt = target, nil, attempted
+                if autoEnabled and now - unclaimedSince[id] >= unclaimedTimeout then
+                    failures[id] = { target = target, reason = "No hive" }
                 end
+            end
+        end
+        for id in pairs(verifications) do
+            if not failures[id] then verifications[id] = nil end
+        end
+        for id, failure in pairs(failures) do
+            local attempted = lastAttempt[id] or -math.huge
+            if now - attempted >= 15 and confirmedFailure(failure.target, failure.reason, now)
+                and attempted < oldestAttempt then
+                candidate, candidateIndex, oldestAttempt = failure.target, failure.index, attempted
             end
         end
         if autoEnabled and candidate and not sending and os.clock() >= nextSendAt then
@@ -482,6 +503,7 @@ task.spawn(function()
             end
             if current == candidate then
                 lastAttempt[candidate.UserId] = os.clock()
+                verifications[candidate.UserId] = nil
                 sendCommand(candidateIndex, "kick", candidate.UserId, not candidateIndex and candidate or nil)
             end
         end
