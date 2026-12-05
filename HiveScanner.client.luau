@@ -9,7 +9,7 @@ assert(player, "HiveScanner must run on the client")
 
 local requirements = { TadpoleBee = 5, BuoyantBee = 5 }
 local protectedName = "luh4ik"
-local autoEnabled = false
+local autoEnabled = true
 local lastAttempt = {}
 local verifications = {}
 local unclaimedSince = {}
@@ -79,11 +79,11 @@ create("UIListLayout", {
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, scroll)
 
-local status = label(window, "", UDim2.new(0, 10, 1, -38), UDim2.new(1, -40, 0, 28), colors.muted)
+local status = label(window, "Auto kick ON | No hive: 10 min | LuH4iK exempt", UDim2.new(0, 10, 1, -38), UDim2.new(1, -40, 0, 28), colors.muted)
 local autoButton = create("TextButton", {
-    Name = "AutoKick", Text = "AUTO  OFF", Font = Enum.Font.Code,
-    TextSize = 15, TextColor3 = colors.text,
-    BackgroundColor3 = Color3.fromRGB(32, 32, 32), BorderSizePixel = 0,
+    Name = "AutoKick", Text = "AUTO  ON", Font = Enum.Font.Code,
+    TextSize = 15, TextColor3 = Color3.fromRGB(12, 12, 12),
+    BackgroundColor3 = Color3.fromRGB(235, 235, 235), BorderSizePixel = 0,
     Position = UDim2.new(0, 10, 1, -80), Size = UDim2.new(1, -40, 0, 34),
 }, window)
 create("UIStroke", { Color = Color3.fromRGB(85, 85, 85), Thickness = 1 }, autoButton)
